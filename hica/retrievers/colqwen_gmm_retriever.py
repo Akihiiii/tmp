@@ -50,6 +50,8 @@ class GMMColQwen3Retriever(BaseVisionRetriever):
         self.gmm_cosine_soft_temperature = gmm_cosine_soft_temperature
         self.gmm_cosine_soft_weight_mode = gmm_cosine_soft_weight_mode
         self.gmm_cosine_soft_alpha = gmm_cosine_soft_alpha
+        self.max_visual_tokens = max_visual_tokens
+        self.query_length_norm = query_length_norm
         self.gmm_cosine_soft_pooler = GMMCosineSoftTokenPooler()
         self.last_compression_stats: List[Dict[str, Any]] = []
         self.last_compression_summary: Optional[Dict[str, Any]] = None
