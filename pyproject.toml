@@ -1,0 +1,43 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "hica-colpali"
+version = "0.1.0"
+description = "HiCA: query-aware GMM-cosine-soft token compression training for ColQwen visual document retrievers."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+dependencies = [
+    "numpy",
+    "pillow>=10.0.0",
+    "torch>=2.2.0",
+    "torchvision",
+    "transformers>=4.57.0,<4.58.0",
+    "peft>=0.14.0,<0.18.0",
+    "datasets>=2.19.1",
+    "scipy",
+    "scikit-learn",
+    "pyyaml",
+    "tqdm",
+]
+
+[project.optional-dependencies]
+eval = [
+    "vidore-benchmark",
+    "pytrec_eval",
+]
+dev = [
+    "pytest>=8.0.0",
+    "ruff>=0.4.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["colpali_engine", "hica"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120

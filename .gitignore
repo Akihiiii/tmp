@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Environments
+.env
+.venv/
+venv/
+
+# Local data/models/checkpoints/results
+data/
+models/
+outputs/
+checkpoints/
+results/
+logs/
+*.log
+*.pid
+nohup.out
+
+# Notebooks and OS files
+.ipynb_checkpoints/
+.DS_Store

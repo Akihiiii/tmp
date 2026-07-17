@@ -1,0 +1,72 @@
+variables:
+  project_root: ${PROJECT_ROOT}
+  run_name: hica_colqwen25_gmm_balanced20
+  dataset_root: ${DATA_ROOT}
+  model_path: ${MODEL_PATH}
+
+python_bin: ${PYTHON_BIN}
+train_script: "{project_root}/scripts/train/train_colqwen25_hica.py"
+experiment_log: "{project_root}/outputs/{run_name}/train.log"
+
+env:
+  CUDA_VISIBLE_DEVICES: "0,1,2,3"
+  OMP_NUM_THREADS: "1"
+  PYTHONUNBUFFERED: "1"
+
+train_defaults:
+  model_path: "{model_path}"
+  train_dataset_path: "{dataset_root}"
+  train_split: train
+  query_column_name: query
+  pos_target_column_name: image
+  num_train_epochs: 1
+  max_length: 2048
+  max_visual_tokens: 768
+  per_device_micro_batch_size: 1
+  global_batch_size: 128
+  dataloader_num_workers: 0
+  bf16: true
+  gradient_checkpointing: true
+  max_grad_norm: 1.0
+  lr: 1.0e-6
+  weight_decay: 0.0
+  warmup_steps: 20
+  lr_scheduler_type: constant
+  num_clusters: 128
+  assignment_tau: 0.2
+  center_method: gmm
+  retrieval_tau: 0.5
+  retrieval_loss_mode: colpali_ce
+  retrieval_score_normalization: none
+  lambda_retrieval: 0.5
+  lambda_retrieval_distill: 0.0
+  lambda_hit: 0.15
+  hit_loss_mode: absolute
+  hit_entropy_margin: 0.2
+  lambda_preserve: 0.2
+  preserve_loss_mode: bidirectional_kl
+  preserve_teacher_score_mode: compressed
+  preserve_tau: 0.5
+  gmm_num_workers: 1
+  log_every_steps: 1
+  save_after_run: true
+  lora_r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  lora_fp32: true
+  lora_target_suffixes: [q_proj, v_proj, o_proj]
+  nproc_per_node: 4
+  master_addr: 127.0.0.1
+  master_port: 29731
+  save_every_n_parquets: 10
+
+train_stages:
+  - name: 0_20_from_base
+    output_dir: "{project_root}/outputs/checkpoints/{run_name}"
+    pretrained_peft_model_path: null
+    train_parquet_start_index: 0
+    train_parquet_end_index: 20
+    skip_existing_adapter: false
+
+eval:
+  enabled: false
