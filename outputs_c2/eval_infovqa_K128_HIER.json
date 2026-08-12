@@ -1,0 +1,47 @@
+{
+  "timestamp_utc": "2026-08-12T18:46:56.758822+00:00",
+  "benchmark": "VisRAG",
+  "model_path": "/media/derek631/M21TB/Xuan/models/models/colqwen3",
+  "method": "cross_layer_compression",
+  "config": {
+    "middle_layer_index": 15,
+    "lambda_x": 1.0,
+    "lambda_s": 1.0,
+    "lambda_p": 0.5,
+    "use_position": true,
+    "position_dim": 64,
+    "num_starts": 1,
+    "soft_temperature": 0.2,
+    "confidence_alpha": 1.0,
+    "confidence_beta": 1.0,
+    "confidence_gamma": 1.0,
+    "routing_features": "final_only",
+    "confidence_mode": "pmax",
+    "aggregation_mode": "hard",
+    "warm_start": false,
+    "init_mode": "kmeans",
+    "clustering_mode": "hierarchical",
+    "saliency_weight": false,
+    "exemplar_n_clusters": 96,
+    "exemplar_budget": 128,
+    "exemplar_extreme": "far_from_mean",
+    "compressed_tokens": 128,
+    "max_visual_tokens": 1280
+  },
+  "batching": {
+    "batch_query": 16,
+    "batch_passage": 8,
+    "batch_score": 64
+  },
+  "metrics": {
+    "InfoVQA": {
+      "error": "Got unsupported ScalarType BFloat16"
+    }
+  },
+  "summary": {
+    "num_datasets": 1,
+    "num_valid_ndcg5": 0,
+    "avg_ndcg_at_5": null
+  },
+  "compression_stats": {}
+}

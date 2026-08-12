@@ -262,8 +262,9 @@ class CrossLayerTokenPooler(BaseTokenPooler):
 
         if self.clustering_mode == "hierarchical":
             assignment = self._hierarchical_cluster(routing_features, n_clusters_eff)
+            # float32: numpy() in stats does not support bfloat16
             confidence = torch.ones(
-                final_features.shape[0], dtype=final_features.dtype, device=final_features.device
+                final_features.shape[0], dtype=torch.float32, device=final_features.device
             )
             clustering_result = MultiStartClusteringResult(
                 assignments=[assignment],
