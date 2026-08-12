@@ -61,9 +61,13 @@ class CrossLayerColQwen3Retriever(BaseVisionRetriever):
         routing_features: str = "cross_layer",  # "final_only" | "cross_layer"
         confidence_mode: str = "full",          # "pmax" | "p" | "full"
         warm_start: bool = False,
-        aggregation_mode: str = "hard",         # "hard" | "soft" | "medoid"
+        aggregation_mode: str = "hard",         # "hard" | "soft" | "medoid" | "sparse_exemplar"
         init_mode: str = "kmeans",              # "kmeans" | "position_spread"
         saliency_weight: bool = False,          # weight tokens by L2 norm
+        # Sparse-exemplar config (C2, aggregation_mode == "sparse_exemplar")
+        exemplar_n_clusters: int = 96,
+        exemplar_budget: int = 128,
+        exemplar_extreme: str = "far_from_mean",
         # Other config
         max_visual_tokens: int = 1280,
         query_length_norm: bool = False,
@@ -95,6 +99,9 @@ class CrossLayerColQwen3Retriever(BaseVisionRetriever):
             aggregation_mode=aggregation_mode,
             init_mode=init_mode,
             saliency_weight=saliency_weight,
+            exemplar_n_clusters=exemplar_n_clusters,
+            exemplar_budget=exemplar_budget,
+            exemplar_extreme=exemplar_extreme,
         )
 
         self.last_compression_stats: List[Dict[str, Any]] = []

@@ -268,12 +268,19 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--confidence-mode", default="p",
                         choices=["pmax", "p", "full"],
                         help="Confidence: pmax=(1,0,0) p=(1,1,0)=p*s best full=(1,1,1)")
-    parser.add_argument("--aggregation-mode", default="hard", choices=["hard", "soft", "medoid"],
-                        help="Aggregation: hard argmax clusters (default), soft assignment, or medoid (real token per cluster)")
+    parser.add_argument("--aggregation-mode", default="hard", choices=["hard", "soft", "medoid", "sparse_exemplar"],
+                        help="Aggregation: hard argmax clusters (default), soft assignment, medoid (real token), or sparse_exemplar (mean+extreme C2)")
     parser.add_argument("--init-mode", default="kmeans", choices=["kmeans", "position_spread"],
                         help="GMM init: kmeans (default) or position_spread (spatially even seed tokens)")
     parser.add_argument("--saliency-weight", action="store_true", default=False,
                         help="Weight tokens by L2 norm in aggregation (information-dense tokens dominate)")
+    parser.add_argument("--exemplar-n-clusters", type=int, default=96,
+                        help="sparse_exemplar: number of GMM clusters (K_c, < budget)")
+    parser.add_argument("--exemplar-budget", type=int, default=128,
+                        help="sparse_exemplar: total output tokens (K_c + n_exemplar)")
+    parser.add_argument("--exemplar-extreme", default="far_from_mean",
+                        choices=["far_from_mean", "max_norm"],
+                        help="sparse_exemplar: how to pick the extreme real token per cluster")
     parser.add_argument("--warm-start", action="store_true", default=False,
                         help="Reuse previous run centers (faster, non-independent runs)")
 
@@ -332,6 +339,9 @@ def main() -> None:
         warm_start=args.warm_start,
         init_mode=args.init_mode,
         saliency_weight=args.saliency_weight,
+        exemplar_n_clusters=args.exemplar_n_clusters,
+        exemplar_budget=args.exemplar_budget,
+        exemplar_extreme=args.exemplar_extreme,
     )
 
     # Evaluate
@@ -392,6 +402,9 @@ def main() -> None:
             "warm_start": args.warm_start,
             "init_mode": args.init_mode,
             "saliency_weight": args.saliency_weight,
+            "exemplar_n_clusters": args.exemplar_n_clusters,
+            "exemplar_budget": args.exemplar_budget,
+            "exemplar_extreme": args.exemplar_extreme,
             "compressed_tokens": args.compressed_tokens,
             "max_visual_tokens": args.max_visual_tokens,
         },

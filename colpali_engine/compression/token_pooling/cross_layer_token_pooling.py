@@ -71,9 +71,13 @@ class CrossLayerTokenPooler(BaseTokenPooler):
         confidence_mode: str = "full",          # "pmax" | "p" | "p_s" | "full"
         warm_start: bool = False,
         project_dim: Optional[int] = None,      # PCA-proj routing space for GMM
-        aggregation_mode: str = "hard",         # "hard" | "soft" | "medoid"
+        aggregation_mode: str = "hard",         # "hard" | "soft" | "medoid" | "sparse_exemplar"
         init_mode: str = "kmeans",              # "kmeans" | "position_spread"
         saliency_weight: bool = False,          # weight tokens by L2 norm in aggregation
+        # Sparse-exemplar config (aggregation_mode == "sparse_exemplar")
+        exemplar_n_clusters: int = 96,          # K_c clusters to fit GMM with
+        exemplar_budget: int = 128,             # total output tokens (K_c + n_exemplar)
+        exemplar_extreme: str = "far_from_mean",# "far_from_mean" | "max_norm"
     ):
         """
         Args:
@@ -99,7 +103,19 @@ class CrossLayerTokenPooler(BaseTokenPooler):
                 but runs are no longer independent; paper semantics = False).
             aggregation_mode: "hard" = confidence-weighted mean; "soft" = soft
                 assignment weighted mean; "medoid" = pick the most representative
-                real token per cluster (closest to the confidence-weighted mean).
+                real token per cluster (closest to the confidence-weighted mean);
+                "sparse_exemplar" = per-cluster mean PLUS a real extreme token
+                for the highest-variance clusters, so the total token count stays
+                at exemplar_budget. Preserves extreme match candidates for MaxSim
+                that pure averaging destroys (C2: mean + extreme).
+            exemplar_n_clusters: Number of GMM clusters (K_c) to fit under
+                sparse_exemplar. Lower than the budget so that some clusters can
+                emit 2 tokens while the total stays at exemplar_budget.
+            exemplar_budget: Total output tokens under sparse_exemplar.
+            exemplar_extreme: How to pick the extreme real token per exemplar
+                cluster: "far_from_mean" = token least cosine-similar to the
+                cluster mean (covers the edge of the cluster); "max_norm" = token
+                with the largest L2 norm (most salient).
         """
         self.routing_space = CrossLayerRoutingSpace(
             lambda_x=lambda_x,
@@ -135,6 +151,9 @@ class CrossLayerTokenPooler(BaseTokenPooler):
         self.aggregation_mode = aggregation_mode
         self.init_mode = init_mode
         self.saliency_weight = saliency_weight
+        self.exemplar_n_clusters = exemplar_n_clusters
+        self.exemplar_budget = exemplar_budget
+        self.exemplar_extreme = exemplar_extreme
 
         self.clusterer = MultiStartGMMClusterer(
             num_starts=num_starts,
@@ -227,10 +246,16 @@ class CrossLayerTokenPooler(BaseTokenPooler):
             positions=positions,
         )
 
-        # Step 2: Multi-start GMM clustering
+        # Step 2: Multi-start GMM clustering.
+        # sparse_exemplar fits fewer clusters (K_c) than the budget so that the
+        # highest-variance clusters can each emit 2 tokens (mean + extreme).
+        use_exemplar = self.aggregation_mode == "sparse_exemplar"
+        n_clusters_eff = self.exemplar_n_clusters if use_exemplar else n_clusters
+        n_clusters_eff = min(n_clusters_eff, final_features.shape[0])
+
         clustering_result = self.clusterer.cluster(
             routing_features,
-            n_clusters,
+            n_clusters_eff,
             soft_temperature=self.soft_temperature,
             positions=positions_for_init,
         )
@@ -249,7 +274,7 @@ class CrossLayerTokenPooler(BaseTokenPooler):
             features=final_features,
             assignment=clustering_result.final_assignment,
             confidence=confidence,
-            n_clusters=n_clusters,
+            n_clusters=n_clusters_eff,
             soft_probs=clustering_result.soft_probs,
         )
 
@@ -311,6 +336,14 @@ class CrossLayerTokenPooler(BaseTokenPooler):
             # Softly re-weight: sqrt so high-norm tokens dominate but low ones not zeroed
             confidence = confidence * saliency.sqrt()
 
+        if self.aggregation_mode == "sparse_exemplar":
+            return self._aggregate_sparse_exemplar(
+                features=features,
+                assignment=assignment,
+                confidence=confidence,
+                n_clusters=K,
+            )
+
         if self.aggregation_mode == "soft" and soft_probs is not None:
             # Average soft assignment across runs, then weight by confidence
             weights_mat = torch.stack(soft_probs, dim=0).mean(dim=0).to(dtype=dtype)
@@ -356,6 +389,96 @@ class CrossLayerTokenPooler(BaseTokenPooler):
         pooled = _normalize_rows(pooled, eps=1e-12)
 
         return pooled
+
+    def _aggregate_sparse_exemplar(
+        self,
+        features: torch.Tensor,
+        assignment: torch.Tensor,
+        confidence: torch.Tensor,
+        n_clusters: int,
+    ) -> torch.Tensor:
+        """
+        C2: mean + extreme sparse representatives.
+
+        Each cluster contributes its confidence-weighted mean; the
+        highest-variance clusters additionally contribute one real "extreme"
+        token (the token least cosine-similar to the cluster mean by default,
+        or the max-L2-norm token). Total output = n_clusters + n_exemplar
+        = self.exemplar_budget. Preserves the extreme-value structure MaxSim
+        relies on, which pure averaging destroys.
+
+        Args:
+            features: (N, dim) final layer features
+            assignment: (N,) hard cluster assignments
+            confidence: (N,) confidence weights (possibly saliency-weighted)
+            n_clusters: Number of GMM clusters (K_c)
+
+        Returns:
+            pooled_out: (exemplar_budget, dim) normalized representatives
+        """
+        N, dim = features.shape
+        K = min(n_clusters, N)
+        dtype = features.dtype
+        budget = self.exemplar_budget
+        n_exemplar = max(0, min(K, budget - K))
+
+        assignment = assignment.to(dtype=torch.long)
+        confidence = confidence.to(dtype=dtype)
+
+        # Confidence-weighted mean per cluster (hard mode)
+        one_hot = F.one_hot(assignment, num_classes=K).to(dtype=dtype)
+        weights_mat = one_hot * confidence.unsqueeze(-1)
+        denom = weights_mat.sum(dim=0)  # (K,)
+        pooled = torch.matmul(weights_mat.transpose(0, 1), features)  # (K, dim)
+        non_empty = denom > 0
+        if non_empty.any():
+            pooled[non_empty] = pooled[non_empty] / denom[non_empty].unsqueeze(-1)
+        empty = ~non_empty
+        if empty.any():
+            fallback_idx = confidence.argmax()
+            pooled[empty] = features[fallback_idx]
+
+        # Per-cluster variance = mean cosine dissimilarity of assigned tokens
+        # to the cluster mean. Pure clusters -> ~0; heterogeneous -> large.
+        feat_norm = _normalize_rows(features, eps=1e-12)
+        mean_norm = _normalize_rows(pooled, eps=1e-12)
+        cos = torch.matmul(feat_norm, mean_norm.transpose(0, 1))  # (N, K)
+        valid = one_hot > 0  # (N, K)
+        cos_valid = cos * valid.to(dtype)
+        counts = one_hot.sum(dim=0).clamp_min(1e-9)
+        cluster_cos = cos_valid.sum(dim=0) / counts  # mean cosine per cluster
+        cluster_var = (1 - cluster_cos).clamp_min(0)
+        cluster_var = cluster_var * non_empty.to(dtype)  # empty clusters -> 0
+
+        # Highest-variance clusters each receive one extreme real token
+        exemplar_idx = torch.full((K,), -1, dtype=torch.long)
+        if n_exemplar > 0:
+            top = torch.topk(cluster_var, n_exemplar)
+            for c in top.indices.tolist():
+                c = int(c)
+                if self.exemplar_extreme == "far_from_mean":
+                    # least cosine-similar assigned token to the cluster mean
+                    d = cos[:, c].masked_fill(~valid[:, c], float("inf"))
+                    idx = int(d.argmin())
+                elif self.exemplar_extreme == "max_norm":
+                    # largest L2-norm assigned token (most salient)
+                    norms = features.norm(dim=-1)
+                    d = norms.masked_fill(~valid[:, c], float("-inf"))
+                    idx = int(d.argmax())
+                else:
+                    raise ValueError(f"Unknown exemplar_extreme: {self.exemplar_extreme}")
+                exemplar_idx[c] = idx
+
+        # Assemble: 1 mean per cluster + 1 extreme for exemplar clusters
+        reps = []
+        for c in range(K):
+            reps.append(pooled[c])
+            if exemplar_idx[c] >= 0:
+                reps.append(features[exemplar_idx[c]])
+        pooled_out = torch.stack(reps, dim=0)  # (K + n_exemplar, dim)
+        pooled_out = _normalize_rows(pooled_out, eps=1e-12)
+
+        return pooled_out
 
     def _build_stats(
         self,
