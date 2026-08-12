@@ -9,3 +9,16 @@ from .token_pooling import (
     fit_gmm_centers_torch_wrapper,
     hit_entropy_loss,
 )
+from .token_pooling.cross_layer_routing import (
+    CrossLayerRoutingSpace,
+    extract_token_positions,
+)
+from .token_pooling.cross_layer_token_pooling import (
+    CrossLayerPoolingOutput,
+    CrossLayerTokenPooler,
+)
+from .token_pooling.multi_start_gmm import (
+    MultiStartClusteringResult,
+    MultiStartGMMClusterer,
+    compute_self_consistent_confidence,
+)
