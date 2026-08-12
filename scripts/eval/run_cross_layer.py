@@ -272,6 +272,8 @@ def parse_args() -> argparse.Namespace:
                         help="GMM init: kmeans (default) or position_spread (spatially even seed tokens)")
     parser.add_argument("--saliency-weight", action="store_true", default=False,
                         help="Weight tokens by L2 norm in aggregation (information-dense tokens dominate)")
+    parser.add_argument("--clustering-mode", default="gmm", choices=["gmm", "hierarchical"],
+                        help="Clustering: gmm (default) or hierarchical (H-Pool-style agglomerative)")
     parser.add_argument("--exemplar-n-clusters", type=int, default=96,
                         help="sparse_exemplar: number of GMM clusters (K_c, < budget)")
     parser.add_argument("--exemplar-budget", type=int, default=128,
@@ -338,6 +340,7 @@ def main() -> None:
         warm_start=args.warm_start,
         aggregation_mode=args.aggregation_mode,
         init_mode=args.init_mode,
+        clustering_mode=args.clustering_mode,
         saliency_weight=args.saliency_weight,
         exemplar_n_clusters=args.exemplar_n_clusters,
         exemplar_budget=args.exemplar_budget,
@@ -395,6 +398,7 @@ def main() -> None:
             "warm_start": args.warm_start,
             "aggregation_mode": args.aggregation_mode,
             "init_mode": args.init_mode,
+            "clustering_mode": args.clustering_mode,
             "saliency_weight": args.saliency_weight,
             "exemplar_n_clusters": args.exemplar_n_clusters,
             "exemplar_budget": args.exemplar_budget,

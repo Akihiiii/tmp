@@ -181,6 +181,24 @@
 - **QA 无压缩上界**（2026-08-13 补）：InfoVQA 96.72 / MP-DocVQA 94.36。train-free 压缩损失：InfoVQA 1.47（posspread T5 收窄到 1.45）、MP-DocVQA 1.88（普通 T10 收窄到 1.01）。**无压缩 > HiCA 训练版在 QA 集同样成立**
 - **T15/T20 已 kill（用户指示"不要再加 T"）**：T10 单调信号已够，多启动收益曲线不再加档
 
+### C2 sparse_exemplar 验证（mean+extreme 代表，2026-08-13，c2 分支，结果在 outputs_c2/）
+
+| 数据集 | 基线A | C2 fm | C2 mn | 纯mean96 | C2 k128验证 | 判定 |
+|--------|-------|-------|-------|----------|-------------|------|
+| econ | 52.94 | 47.54 (-5.40) | 49.88 (-3.06) | 49.83 (-3.11) | **52.94 (+0.00)** ✅ | ❌ PASS |
+| bio | 63.70 | 62.24 (-1.46) | 62.81 (-0.89) | - | - | ❌ PASS |
+| InfoVQA | 95.25 | 95.20 (-0.05) | 94.80 (-0.45) | - | - | ❌ PASS |
+| MP-DocVQA | 92.48 | 92.62 (+0.14) | 92.05 (-0.43) | - | - | ❌ PASS |
+
+- **框架验证通过**：C2 K_c=128 budget=128（n_exemplar=0）= 52.94 精确等于基线 → sparse_exemplar 代码路径无 bug
+- **C2 全 4 集 PASS**：没有任何 extreme 配置稳定超过基线（MP-DocVQA fm +0.14 是唯一微弱正，mn 又掉回 -0.43）
+- **掉点归因**：① 簇数因素——mean96（纯 mean 96 簇）= -3.11，注意 econ K 曲线是 K32=54.00>K64=53.26>K128=52.94（K 越小越好），但 K96=49.83 反而低于 K128 → **"少簇+extreme 填充"破坏了 K 曲线的去噪增益**；② extreme 二次伤害——fm 额外 -2.34，mn 无害无增益
+- **与 posspread 对比（论文负结果分析点）**：posspread 保持 128 簇只换 init = +2.65；C2 改簇数+加稀疏 token = 全掉 → **"簇结构不变、只动初始化"有益；"改簇数/加几何特殊 token"有害**
+- **与 medoid 失败同族**：medoid（最近均值 token）掉、fm（最远均值 token）掉、mn（最大 norm token）也掉 → **单个"几何特殊"真实 token 不是好代表；hard-mean 的"平均化"才是有效设计**
+- **econ C2 + position_spread + mn 组合 = 49.78（-3.16）**：posspread 未能救回 C2（≈C2 mn 单独 49.88）→ **posspread 的 +2.65 增益被簇数破坏完全吞没**
+- **C2 最终裁决：PASS 关闭（12 实验无正结果）**。已测变体：fm/mn/mean96/k128/ps_mn。教训：改簇数（96）+ 塞几何特殊真实 token 全有害；posspread 也救不回
+- 启动脚本：experiments/launch_c2.sh；日志 /tmp/c2_*.log
+
 ### 7 数据集 avg 对比（task #14，2026-08-13）
 
 | 方法 | bio | econ | esg-hr | esg | ArxivQA | InfoVQA | MP-DocVQA | **Avg** |

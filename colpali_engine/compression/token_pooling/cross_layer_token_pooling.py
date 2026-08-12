@@ -3,8 +3,11 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
+import numpy as np
 import torch
 import torch.nn.functional as F
+from scipy.cluster.hierarchy import fcluster, linkage
+from scipy.spatial.distance import pdist
 
 from colpali_engine.compression.token_pooling.base_token_pooling import (
     BaseTokenPooler,
@@ -74,6 +77,7 @@ class CrossLayerTokenPooler(BaseTokenPooler):
         aggregation_mode: str = "hard",         # "hard" | "soft" | "medoid" | "sparse_exemplar"
         init_mode: str = "kmeans",              # "kmeans" | "position_spread"
         saliency_weight: bool = False,          # weight tokens by L2 norm in aggregation
+        clustering_mode: str = "gmm",           # "gmm" | "hierarchical" (scipy linkage, H-Pool-style)
         # Sparse-exemplar config (aggregation_mode == "sparse_exemplar")
         exemplar_n_clusters: int = 96,          # K_c clusters to fit GMM with
         exemplar_budget: int = 128,             # total output tokens (K_c + n_exemplar)
@@ -151,6 +155,7 @@ class CrossLayerTokenPooler(BaseTokenPooler):
         self.aggregation_mode = aggregation_mode
         self.init_mode = init_mode
         self.saliency_weight = saliency_weight
+        self.clustering_mode = clustering_mode
         self.exemplar_n_clusters = exemplar_n_clusters
         self.exemplar_budget = exemplar_budget
         self.exemplar_extreme = exemplar_extreme
@@ -246,28 +251,43 @@ class CrossLayerTokenPooler(BaseTokenPooler):
             positions=positions,
         )
 
-        # Step 2: Multi-start GMM clustering.
+        # Step 2: Clustering.
         # sparse_exemplar fits fewer clusters (K_c) than the budget so that the
         # highest-variance clusters can each emit 2 tokens (mean + extreme).
+        # hierarchical uses scipy agglomerative clustering (H-Pool-style greedy
+        # nearest-pair merging) with uniform confidence -> pure mean pooling.
         use_exemplar = self.aggregation_mode == "sparse_exemplar"
         n_clusters_eff = self.exemplar_n_clusters if use_exemplar else n_clusters
         n_clusters_eff = min(n_clusters_eff, final_features.shape[0])
 
-        clustering_result = self.clusterer.cluster(
-            routing_features,
-            n_clusters_eff,
-            soft_temperature=self.soft_temperature,
-            positions=positions_for_init,
-        )
+        if self.clustering_mode == "hierarchical":
+            assignment = self._hierarchical_cluster(routing_features, n_clusters_eff)
+            confidence = torch.ones(
+                final_features.shape[0], dtype=final_features.dtype, device=final_features.device
+            )
+            clustering_result = MultiStartClusteringResult(
+                assignments=[assignment],
+                soft_probs=[None],  # type: ignore[list-item]
+                stability=confidence.clone(),
+                final_assignment=assignment,
+                centers_list=[None],  # type: ignore[list-item]
+            )
+        else:
+            clustering_result = self.clusterer.cluster(
+                routing_features,
+                n_clusters_eff,
+                soft_temperature=self.soft_temperature,
+                positions=positions_for_init,
+            )
 
-        # Step 3: Compute self-consistent confidence
-        confidence = compute_self_consistent_confidence(
-            soft_probs=clustering_result.soft_probs,
-            stability=clustering_result.stability,
-            alpha=self.confidence_alpha,
-            beta=self.confidence_beta,
-            gamma=self.confidence_gamma,
-        )
+            # Step 3: Compute self-consistent confidence
+            confidence = compute_self_consistent_confidence(
+                soft_probs=clustering_result.soft_probs,
+                stability=clustering_result.stability,
+                alpha=self.confidence_alpha,
+                beta=self.confidence_beta,
+                gamma=self.confidence_gamma,
+            )
 
         # Step 4: Aggregate in retrieval space
         pooled = self._aggregate_with_confidence(
@@ -293,6 +313,35 @@ class CrossLayerTokenPooler(BaseTokenPooler):
         )
 
         return pooled, cluster_map, stats
+
+    def _hierarchical_cluster(
+        self,
+        features: torch.Tensor,
+        n_clusters: int,
+    ) -> torch.Tensor:
+        """
+        Agglomerative clustering (scipy linkage, average-linkage + cosine).
+
+        Greedy nearest-pair merging preserves local structure; this is the
+        clustering family used by H-Pool. Returns (N,) int cluster assignment.
+
+        Args:
+            features: (N, D) routing features
+            n_clusters: target cluster count K
+
+        Returns:
+            assignment: (N,) long tensor in [0, K)
+        """
+        feat_np = features.float().cpu().numpy().astype(np.float32)
+        N = feat_np.shape[0]
+        K = min(n_clusters, N)
+        if N <= K:
+            return torch.arange(N, dtype=torch.long, device=features.device)
+        fn = feat_np / (np.linalg.norm(feat_np, axis=-1, keepdims=True) + 1e-12)
+        d = pdist(fn, metric="cosine")
+        Z = linkage(d, method="average")
+        labels = fcluster(Z, t=K, criterion="maxclust") - 1  # 0-indexed
+        return torch.from_numpy(labels.astype(np.int64)).to(features.device)
 
     def _aggregate_with_confidence(
         self,

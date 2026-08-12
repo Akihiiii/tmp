@@ -64,6 +64,7 @@ class CrossLayerColQwen3Retriever(BaseVisionRetriever):
         aggregation_mode: str = "hard",         # "hard" | "soft" | "medoid" | "sparse_exemplar"
         init_mode: str = "kmeans",              # "kmeans" | "position_spread"
         saliency_weight: bool = False,          # weight tokens by L2 norm
+        clustering_mode: str = "gmm",           # "gmm" | "hierarchical" (H-Pool-style)
         # Sparse-exemplar config (C2, aggregation_mode == "sparse_exemplar")
         exemplar_n_clusters: int = 96,
         exemplar_budget: int = 128,
@@ -99,6 +100,7 @@ class CrossLayerColQwen3Retriever(BaseVisionRetriever):
             aggregation_mode=aggregation_mode,
             init_mode=init_mode,
             saliency_weight=saliency_weight,
+            clustering_mode=clustering_mode,
             exemplar_n_clusters=exemplar_n_clusters,
             exemplar_budget=exemplar_budget,
             exemplar_extreme=exemplar_extreme,

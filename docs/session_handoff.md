@@ -79,6 +79,14 @@ StructComp = 训练-free 视觉 token 索引压缩（ColQwen3, 1280→128 token,
   - MP-DocVQA = 普通 T10（93.35，**-0.34**，从 T1 的 -1.2 缩窄）
 - **启动数缩放曲线已齐（T1/T3/T5/T10）**：MP-DocVQA 单调正（92.48→93.00→93.35）、InfoVQA 单调负（95.25→95.07→94.95）、econ posspread 强非单调（55.59/52.42/56.65/52.25）
 
+## C2 分支（2026-08-13 起）
+- **git 分支 `c2`**（基线留档在 main `82b3d53`；C2 实现在 c2 `27d4acf`）
+- **结果目录 `outputs_c2/`**（与基线 outputs/ 隔离）
+- **C2 = sparse_exemplar 聚合**：K_c 簇 + top-(128-K_c) 高方差簇各加 1 个真实 extreme token（far_from_mean=与均值余弦最不相似 / max_norm），总 token=128。对标 MarginMerge 的 learned synthesis（我们是 selection）
+- **C2 最终裁决（12 实验全齐，PASS 关闭）**：fm/mn/mean96/k128/ps_mn 全测。框架验证 k128=52.94=基线（无 bug）；mean96=-3.11（簇数因素）；extreme 全部无增益（fm -5.40 / mn -3.06 / ps_mn -3.16）。**教训：改簇数+塞几何特殊真实 token 全有害，posspread 也救不回（+2.65 被吞没）。hard-mean 平均化是唯一有效聚合**
+- **当前实证结论总汇**：有益 = posspread（econ T5 56.65 超 HiCA）、普通多启动（MP-DocVQA T10 93.35）；有害/PASS = C2/medoid/far_from_mean/max_norm/soft/margin/saliency。**"簇结构不变、只动初始化/聚合权重"有益；"改簇数/加稀疏 token"有害**
+- 文献扫描：`docs/related_work_scan.md`（MarginMerge 一周前发，coverage 故事需差异化）
+
 ## 下一步实验计划
 1. **QA 无压缩已补齐**（InfoVQA 96.72 / MP-DocVQA 94.36，7 数据集表缺口基本填满，只剩 ArxivQA）
 2. **T15/T20 已 kill**（用户明确"不要再加 T"）—— 多启动曲线停在 T10，不再加档
