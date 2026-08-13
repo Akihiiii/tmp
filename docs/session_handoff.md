@@ -85,6 +85,7 @@ StructComp = 训练-free 视觉 token 索引压缩（ColQwen3, 1280→128 token,
 - **C2 = sparse_exemplar 聚合**：K_c 簇 + top-(128-K_c) 高方差簇各加 1 个真实 extreme token（far_from_mean=与均值余弦最不相似 / max_norm），总 token=128。对标 MarginMerge 的 learned synthesis（我们是 selection）
 - **C2 最终裁决（12 实验全齐，PASS 关闭）**：fm/mn/mean96/k128/ps_mn 全测。框架验证 k128=52.94=基线（无 bug）；mean96=-3.11（簇数因素）；extreme 全部无增益（fm -5.40 / mn -3.06 / ps_mn -3.16）。**教训：改簇数+塞几何特殊真实 token 全有害，posspread 也救不回（+2.65 被吞没）。hard-mean 平均化是唯一有效聚合**
 - **当前实证结论总汇**：有益 = posspread（econ T5 56.65 超 HiCA）、普通多启动（MP-DocVQA T10 93.35）；有害/PASS = C2/medoid/far_from_mean/max_norm/soft/margin/saliency。**"簇结构不变、只动初始化/聚合权重"有益；"改簇数/加稀疏 token"有害**
+- **H-Pool 对照（2026-08-13，scipy 层次聚类 4 集）**：econ -6.02/bio -2.42/InfoVQA -0.35/MP-DocVQA +1.05 → 层次聚类 3/4 劣于 GMM，机制分裂再确认。**超越 H-Pool 的缺口 100% 在 esg-hr(-4.02)/esg(-1.82)（复杂报告集）**，小集已验证 GMM 全面占优，esg/esg-hr 是否启用待用户定（80min+ pre-batch 大集）
 - 文献扫描：`docs/related_work_scan.md`（MarginMerge 一周前发，coverage 故事需差异化）
 
 ## 下一步实验计划
@@ -95,3 +96,4 @@ StructComp = 训练-free 视觉 token 索引压缩（ColQwen3, 1280→128 token,
 5. 7 数据集对比表 avg 评估：基线A avg 待算（task #14）
 6. GPU 当前全空（2026-08-13 收菜后），**等用户指示再投**，不再自动加档
 
+- [睡眠轮] esg/esg-hr posspread T1 + HIER 收菜（2026-08-13 夜）：esg posspread 57.88 超 H-Pool +0.19；esg-hr 66.76 缺口缩到 -1.07；hierarchical esg -4.67 劣。**posspread 报告集 3/3 有效（econ/esg/esg-hr）**。第二轮已投：esg/esg-hr posspread T5、ArxivQA posspread T1、InfoVQA posspread T5 复跑（tmux evalsO）

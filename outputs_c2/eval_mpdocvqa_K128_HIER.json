@@ -1,5 +1,5 @@
 {
-  "timestamp_utc": "2026-08-12T18:46:52.582372+00:00",
+  "timestamp_utc": "2026-08-12T19:00:54.503453+00:00",
   "benchmark": "VisRAG",
   "model_path": "/media/derek631/M21TB/Xuan/models/models/colqwen3",
   "method": "cross_layer_compression",
@@ -35,13 +35,81 @@
   },
   "metrics": {
     "MP-DocVQA": {
-      "error": "Got unsupported ScalarType BFloat16"
+      "ndcg_at_1": 0.87817,
+      "ndcg_at_3": 0.92823,
+      "ndcg_at_5": 0.93529,
+      "ndcg_at_10": 0.93849,
+      "ndcg_at_20": 0.93939,
+      "ndcg_at_50": 0.94014,
+      "ndcg_at_100": 0.94014,
+      "map_at_1": 0.87817,
+      "map_at_3": 0.91624,
+      "map_at_5": 0.92022,
+      "map_at_10": 0.92149,
+      "map_at_20": 0.92176,
+      "map_at_50": 0.92192,
+      "map_at_100": 0.92192,
+      "recall_at_1": 0.87817,
+      "recall_at_3": 0.96277,
+      "recall_at_5": 0.9797,
+      "recall_at_10": 0.98985,
+      "recall_at_20": 0.99323,
+      "recall_at_50": 0.99662,
+      "recall_at_100": 0.99662,
+      "precision_at_1": 0.87817,
+      "precision_at_3": 0.32092,
+      "precision_at_5": 0.19594,
+      "precision_at_10": 0.09898,
+      "precision_at_20": 0.04966,
+      "precision_at_50": 0.01993,
+      "precision_at_100": 0.00997,
+      "mrr_at_1": 0.8781725888324873,
+      "mrr_at_3": 0.9168076706147773,
+      "mrr_at_5": 0.9203609701071629,
+      "mrr_at_10": 0.9214836301130717,
+      "mrr_at_20": 0.9219932164094601,
+      "mrr_at_50": 0.9220637183835153,
+      "mrr_at_100": 0.9220637183835153,
+      "naucs_at_1_max": 0.5434196407997217,
+      "naucs_at_1_std": 0.03742781449004481,
+      "naucs_at_1_diff1": 0.906793944786169,
+      "naucs_at_3_max": 0.7159343712709874,
+      "naucs_at_3_std": 0.11845141735478869,
+      "naucs_at_3_diff1": 0.8547914211008958,
+      "naucs_at_5_max": 0.7705686610413506,
+      "naucs_at_5_std": -0.017933413330966524,
+      "naucs_at_5_diff1": 0.8485175557330695,
+      "naucs_at_10_max": 0.6589748604665336,
+      "naucs_at_10_std": -0.5367039449664899,
+      "naucs_at_10_diff1": 0.8856539277555753,
+      "naucs_at_20_max": 0.8191681276261695,
+      "naucs_at_20_std": 0.06648867082820421,
+      "naucs_at_20_diff1": 0.8979036479396535,
+      "naucs_at_50_max": 0.8611544873874887,
+      "naucs_at_50_std": 0.2752529698971884,
+      "naucs_at_50_diff1": 0.9346528084919147,
+      "naucs_at_100_max": 0.8611544873874887,
+      "naucs_at_100_std": 0.2752529698971884,
+      "naucs_at_100_diff1": 0.9346528084919147,
+      "effective_batch_passage": 8
     }
   },
   "summary": {
     "num_datasets": 1,
-    "num_valid_ndcg5": 0,
-    "avg_ndcg_at_5": null
+    "num_valid_ndcg5": 1,
+    "avg_ndcg_at_5": 0.93529
   },
-  "compression_stats": {}
+  "compression_stats": {
+    "MP-DocVQA": {
+      "num_pages": 21,
+      "mean_confidence": 1.0,
+      "mean_stability": 1.0,
+      "mean_empty_cluster_ratio": 0.0,
+      "compress_time_per_page_ms": 90.03012108483485,
+      "feature_time_per_page_ms": 244.72375038922542,
+      "total_compress_time_s": 1.8906325427815318,
+      "total_feature_time_s": 5.139198758173734,
+      "compressed_storage_bytes_per_page": 81920
+    }
+  }
 }

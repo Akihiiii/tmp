@@ -78,6 +78,7 @@ class CrossLayerTokenPooler(BaseTokenPooler):
         init_mode: str = "kmeans",              # "kmeans" | "position_spread"
         saliency_weight: bool = False,          # weight tokens by L2 norm in aggregation
         clustering_mode: str = "gmm",           # "gmm" | "hierarchical" (scipy linkage, H-Pool-style)
+        linkage_method: str = "average",        # hierarchical linkage: "average" | "ward" | "complete"
         # Sparse-exemplar config (aggregation_mode == "sparse_exemplar")
         exemplar_n_clusters: int = 96,          # K_c clusters to fit GMM with
         exemplar_budget: int = 128,             # total output tokens (K_c + n_exemplar)
@@ -156,6 +157,7 @@ class CrossLayerTokenPooler(BaseTokenPooler):
         self.init_mode = init_mode
         self.saliency_weight = saliency_weight
         self.clustering_mode = clustering_mode
+        self.linkage_method = linkage_method
         self.exemplar_n_clusters = exemplar_n_clusters
         self.exemplar_budget = exemplar_budget
         self.exemplar_extreme = exemplar_extreme
@@ -339,8 +341,12 @@ class CrossLayerTokenPooler(BaseTokenPooler):
         if N <= K:
             return torch.arange(N, dtype=torch.long, device=features.device)
         fn = feat_np / (np.linalg.norm(feat_np, axis=-1, keepdims=True) + 1e-12)
-        d = pdist(fn, metric="cosine")
-        Z = linkage(d, method="average")
+        if self.linkage_method == "ward":
+            # ward uses Euclidean distance on normalized rows (approx cosine)
+            d = pdist(fn, metric="euclidean")
+        else:
+            d = pdist(fn, metric="cosine")
+        Z = linkage(d, method=self.linkage_method)
         labels = fcluster(Z, t=K, criterion="maxclust") - 1  # 0-indexed
         return torch.from_numpy(labels.astype(np.int64)).to(features.device)
 

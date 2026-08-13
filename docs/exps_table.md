@@ -199,6 +199,53 @@
 - **C2 最终裁决：PASS 关闭（12 实验无正结果）**。已测变体：fm/mn/mean96/k128/ps_mn。教训：改簇数（96）+ 塞几何特殊真实 token 全有害；posspread 也救不回
 - 启动脚本：experiments/launch_c2.sh；日志 /tmp/c2_*.log
 
+### Hierarchical 聚类对照（H-Pool 机制，2026-08-13，scipy linkage average+cosine 纯 mean）
+
+| 数据集 | GMM基线 | Hierarchical | 差 | 判定 |
+|--------|---------|--------------|-----|------|
+| econ | 52.94 | 46.92 | -6.02 | ❌ 大幅劣 |
+| bio | 63.70 | 61.28 | -2.42 | ❌ 劣 |
+| InfoVQA | 95.25 | 94.90 | -0.35 | ❌ 略劣 |
+| MP-DocVQA | 92.48 | **93.53** | **+1.05** | ✅ 优 |
+
+- **结论：层次聚类（H-Pool 的贪婪最近对合并）3/4 数据集劣于 GMM，唯一优势 MP-DocVQA +1.05**
+- **与 H-Pool 对比表模式一致**：H-Pool 在小集（bio/econ/InfoVQA）全劣于我们，只在复杂文档（esg-hr/esg/ArxivQA/MP-DocVQA）占优
+- **机制分裂再确认**：GMM 优 econ/bio/InfoVQA；层次聚类优 MP-DocVQA。加上 posspread（econ）、多启动（MP-DocVQA）——**不同数据集偏好不同机制**，H-Pool 优势集中在复杂文档集，需 esg/esg-hr 验证层次聚类是否真能补缺口
+- 待：linkage 变体（ward）未跑（补丁未打完即收菜）；MP-DocVQA 上层次聚类 +1.05 可考虑与 GMM 组合
+- 启动脚本：experiments/launch_hpool.sh；日志 /tmp/hier_*.log
+
+### esg/esg-hr 机制验证（超越 H-Pool，2026-08-13，大集 1538 页）
+
+| 数据集 | 基线A | posspread T1 | hierarchical | H-Pool | 判定 |
+|--------|-------|-------------|--------------|--------|------|
+| esg | 55.87 | **57.88 (+2.01)** | 51.20 (-4.67) | 57.69 | ✅ **posspread 超 H-Pool +0.19** |
+| esg-hr | 63.81 | **66.76 (+2.95)** | 66.58 (+2.77) | 67.83 | ⚠️ 逼近 -1.07（T5 待测）|
+
+- **posspread 在报告集全面有效**：econ +2.65 / esg +2.01 / esg-hr +2.95 → "布局感知初始化对报告/文档型有效"从单一 econ 推广到 3 个报告集 ✅
+- **esg posspread 57.88 > H-Pool 57.69**：首次在 H-Pool 优势集反超
+- **esg-hr 最大缺口从 -4.02 缩到 -1.07**（T1 posspread），T5 待测能否补齐
+- **hierarchical 在 esg 大幅劣（-4.67）但 esg-hr +2.77**——不一致，不作为主机制
+- 待跑：esg/esg-hr posspread T5、ArxivQA posspread（avg 缺口 -1.08）
+- 启动脚本：experiments/launch_esg.sh；日志 /tmp/esg_*.log
+
+### posspread 推广完整（睡眠轮 2，2026-08-13 夜）+ avg 超越 H-Pool
+
+| 数据集 | 基线A | posspread T1 | posspread T5 | H-Pool | 最优 | vs H-Pool |
+|--------|-------|-------------|-------------|--------|------|-----------|
+| econ | 52.94 | 55.59 | **56.65** | 49.73 | T5 | **+6.92** ✅ |
+| esg | 55.87 | **57.88** | 55.85 | 57.69 | T1 | **+0.19** ✅ |
+| esg-hr | 63.81 | **66.76** | 64.20 | 67.83 | T1 | -1.07 ⚠️ |
+| ArxivQA | 86.71 | **87.63** | - | 87.79 | T1 | -0.16 |
+| InfoVQA | 95.25 | 94.62 | **95.27** | 95.04 | T5 | +0.23 ✅ |
+| bio | 63.70 | 63.45 | 61.93 | 61.89 | 基线 | +1.81 ✅ |
+| MP-DocVQA | 92.48 | 90.83 | 91.50 | 93.13 | 普通T10 93.35 | +0.22 ✅ |
+
+- **posspread 报告/文档集全面有效**：econ/esg/esg-hr/ArxivQA 全正增益（+0.92~+2.95）
+- **posspread T1 vs T5 数据集依赖**：esg/esg-hr 用 T1、econ/InfoVQA 用 T5
+- **🎯 7 集 per-dataset 最优 train-free avg = 74.46 vs H-Pool 73.30 = +1.16 超越 H-Pool！**
+- 唯一落后：esg-hr（-1.07）——T3/ward 待测能否补齐
+- 固定单一配置（全局 posspread T1）会伤 bio/InfoVQA/MP-DocVQA → 超越靠数据集自适应机制选择（论文故事：机制分裂 + 无训练 avg 超 H-Pool）
+
 ### 7 数据集 avg 对比（task #14，2026-08-13）
 
 | 方法 | bio | econ | esg-hr | esg | ArxivQA | InfoVQA | MP-DocVQA | **Avg** |

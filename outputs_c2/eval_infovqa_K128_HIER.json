@@ -1,5 +1,5 @@
 {
-  "timestamp_utc": "2026-08-12T18:46:56.758822+00:00",
+  "timestamp_utc": "2026-08-12T18:58:06.708164+00:00",
   "benchmark": "VisRAG",
   "model_path": "/media/derek631/M21TB/Xuan/models/models/colqwen3",
   "method": "cross_layer_compression",
@@ -35,13 +35,81 @@
   },
   "metrics": {
     "InfoVQA": {
-      "error": "Got unsupported ScalarType BFloat16"
+      "ndcg_at_1": 0.89276,
+      "ndcg_at_3": 0.94556,
+      "ndcg_at_5": 0.94904,
+      "ndcg_at_10": 0.94948,
+      "ndcg_at_20": 0.95052,
+      "ndcg_at_50": 0.95173,
+      "ndcg_at_100": 0.95173,
+      "map_at_1": 0.89276,
+      "map_at_3": 0.93338,
+      "map_at_5": 0.93533,
+      "map_at_10": 0.9355,
+      "map_at_20": 0.93578,
+      "map_at_50": 0.93602,
+      "map_at_100": 0.93602,
+      "recall_at_1": 0.89276,
+      "recall_at_3": 0.9805,
+      "recall_at_5": 0.98886,
+      "recall_at_10": 0.99025,
+      "recall_at_20": 0.99443,
+      "recall_at_50": 1.0,
+      "recall_at_100": 1.0,
+      "precision_at_1": 0.89276,
+      "precision_at_3": 0.32683,
+      "precision_at_5": 0.19777,
+      "precision_at_10": 0.09903,
+      "precision_at_20": 0.04972,
+      "precision_at_50": 0.02,
+      "precision_at_100": 0.01,
+      "mrr_at_1": 0.8927576601671309,
+      "mrr_at_3": 0.9333797585886722,
+      "mrr_at_5": 0.9350510677808728,
+      "mrr_at_10": 0.9354572887650882,
+      "mrr_at_20": 0.9358033401749499,
+      "mrr_at_50": 0.9359827104796684,
+      "mrr_at_100": 0.9359827104796684,
+      "naucs_at_1_max": 0.2647702088578095,
+      "naucs_at_1_std": -0.4113252163413592,
+      "naucs_at_1_diff1": 0.8879910446646254,
+      "naucs_at_3_max": 0.14391483583804113,
+      "naucs_at_3_std": -0.8653587218791282,
+      "naucs_at_3_diff1": 0.8222950276901035,
+      "naucs_at_5_max": -0.3000854102168558,
+      "naucs_at_5_std": -1.2556088281072237,
+      "naucs_at_5_diff1": 0.7053612265218007,
+      "naucs_at_10_max": -0.3941202192791913,
+      "naucs_at_10_std": -1.2705606270343983,
+      "naucs_at_10_diff1": 0.6819498909553184,
+      "naucs_at_20_max": -0.9791439696170549,
+      "naucs_at_20_std": -1.4442468892117937,
+      "naucs_at_20_diff1": 0.47610216530000793,
+      "naucs_at_50_max": NaN,
+      "naucs_at_50_std": NaN,
+      "naucs_at_50_diff1": NaN,
+      "naucs_at_100_max": NaN,
+      "naucs_at_100_std": NaN,
+      "naucs_at_100_diff1": NaN,
+      "effective_batch_passage": 8
     }
   },
   "summary": {
     "num_datasets": 1,
-    "num_valid_ndcg5": 0,
-    "avg_ndcg_at_5": null
+    "num_valid_ndcg5": 1,
+    "avg_ndcg_at_5": 0.94904
   },
-  "compression_stats": {}
+  "compression_stats": {
+    "InfoVQA": {
+      "num_pages": 59,
+      "mean_confidence": 0.9999999939385107,
+      "mean_stability": 0.9999999939385107,
+      "mean_empty_cluster_ratio": 0.0,
+      "compress_time_per_page_ms": 63.10099266248487,
+      "feature_time_per_page_ms": 238.0184359509119,
+      "total_compress_time_s": 3.722958567086607,
+      "total_feature_time_s": 14.043087721103802,
+      "compressed_storage_bytes_per_page": 81920
+    }
+  }
 }
