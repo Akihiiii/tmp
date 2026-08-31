@@ -22,6 +22,20 @@ for path in (PROJECT_ROOT, CURRENT_DIR):
     if path_str not in sys.path:
         sys.path.insert(0, path_str)
 
+# Compact English function-word set for lexical candidate filtering
+# (mirrors DocRetriever's stopword step; digits and content words are kept).
+_LEXICAL_STOPWORDS = frozenset("""
+a about above after again against all am an and any are as at be because been
+before being below between both but by can could did do does doing down during
+each few for from further had has have having he her here hers herself him
+himself his how i if in into is it its itself just me more most my myself no
+nor not now of off on once only or other our ours ourselves out over own same
+she should so some such than that the their theirs them themselves then there
+these they this those through to too under until up very was we were what when
+where which while who whom why will with would you your yours yourself
+yourselves
+""".split())
+
 from colpali_engine.compression import (
     CrossLayerTokenPooler,
     extract_token_positions,
@@ -61,15 +75,28 @@ class CrossLayerColQwen3Retriever(BaseVisionRetriever):
         routing_features: str = "cross_layer",  # "final_only" | "cross_layer"
         confidence_mode: str = "full",          # "pmax" | "p" | "full"
         warm_start: bool = False,
-        aggregation_mode: str = "hard",         # "hard" | "soft" | "medoid" | "sparse_exemplar"
+        aggregation_mode: str = "hard",         # "hard" | "soft" | "medoid" | "sparse_exemplar" | "trimmed" | "response_fit"
+        trim_ratio: float = 0.2,                # trimmed-mean: drop fraction of farthest tokens per cluster
+        response_probes: int = 32,              # response_fit: # of page-PCA probe directions
+        response_lambda: float = 1.0,           # response_fit: ridge reg to mean (inf -> mean)
         init_mode: str = "kmeans",              # "kmeans" | "position_spread"
+        seed_mode: str = "nearest_center",      # posspread bucket anchor: "nearest_center" | "max_norm"
         saliency_weight: bool = False,          # weight tokens by L2 norm
-        clustering_mode: str = "gmm",           # "gmm" | "hierarchical" (H-Pool-style)
+        clustering_mode: str = "gmm",           # "gmm" | "hierarchical" | "fps" | "certmerge"
+        eps_stop: Optional[float] = None,       # certmerge: stop when worst cluster radius <= eps
         linkage_method: str = "average",        # hierarchical linkage: "average" | "ward" | "complete"
+        covariance_type: str = "diag",          # GMM covariance: "diag" | "spherical" | "full" | "tied"
+        project_dim: Optional[int] = None,      # PCA-project routing space (stabilizes GMM in high dim)
         # Sparse-exemplar config (C2, aggregation_mode == "sparse_exemplar")
         exemplar_n_clusters: int = 96,
         exemplar_budget: int = 128,
         exemplar_extreme: str = "far_from_mean",
+        # Lexical coverage config (LexCA: frozen LM head -> top-M lexical
+        # signatures -> marginal coverage re-weighting in the pooler)
+        lexical_lambda: float = 0.0,            # 0 = off
+        lexical_topm: int = 32,                 # top-M lexical activations per visual token
+        lexical_stopword_filter: bool = True,   # drop function words / punctuation from candidates
+        lexical_chunk_tokens: int = 256,        # token-chunk size for the vocab matmul (memory)
         # Other config
         max_visual_tokens: int = 1280,
         query_length_norm: bool = False,
@@ -99,14 +126,31 @@ class CrossLayerColQwen3Retriever(BaseVisionRetriever):
             confidence_mode=confidence_mode,
             warm_start=warm_start,
             aggregation_mode=aggregation_mode,
+            trim_ratio=trim_ratio,
+            response_probes=response_probes,
+            response_lambda=response_lambda,
             init_mode=init_mode,
+            seed_mode=seed_mode,
             saliency_weight=saliency_weight,
             clustering_mode=clustering_mode,
+            eps_stop=eps_stop,
             linkage_method=linkage_method,
+            covariance_type=covariance_type,
+            project_dim=project_dim,
             exemplar_n_clusters=exemplar_n_clusters,
             exemplar_budget=exemplar_budget,
             exemplar_extreme=exemplar_extreme,
+            lexical_lambda=lexical_lambda,
+            lexical_topm=lexical_topm,
         )
+
+        # Lexical signature state (lazily initialized)
+        self.lexical_lambda = lexical_lambda
+        self.lexical_topm = lexical_topm
+        self.lexical_stopword_filter = lexical_stopword_filter
+        self.lexical_chunk_tokens = lexical_chunk_tokens
+        self._lexical_head_weight: Optional[torch.Tensor] = None
+        self._lexical_vocab_mask: Optional[torch.Tensor] = None
 
         self.last_compression_stats: List[Dict[str, Any]] = []
         self.last_compression_summary: Optional[Dict[str, Any]] = None
@@ -183,6 +227,170 @@ class CrossLayerColQwen3Retriever(BaseVisionRetriever):
             use_fast=False,
             max_num_visual_tokens=self.max_visual_tokens,
         )
+
+    # ------------------------------------------------------------------
+    # Lexical signatures (LexCA): frozen LM head -> top-M per-token lexical
+    # activations. Query-free, train-free, indexing-time only.
+    # ------------------------------------------------------------------
+
+    def _resolve_lexical_head_weight(self) -> torch.Tensor:
+        """
+        Resolve the (vocab, hidden) LM head projection weight.
+
+        ColQwen3 ties the LM head to the input embeddings
+        (tie_word_embeddings=True), so get_output_embeddings() (or the input
+        embedding matrix as fallback) provides the vocabulary projection.
+        Cached on the retrieval device.
+        """
+        if self._lexical_head_weight is not None:
+            return self._lexical_head_weight
+
+        model = self.model
+        head = None
+        # PeftModel forwards attribute access to the wrapped model.
+        for obj in (model, getattr(model, "vlm", None)):
+            if obj is None:
+                continue
+            if head is None:
+                try:
+                    head = obj.get_output_embeddings()
+                except Exception:
+                    head = None
+            if head is None:
+                try:
+                    head = obj.get_input_embeddings()
+                except Exception:
+                    head = None
+
+        if head is None or not hasattr(head, "weight"):
+            raise RuntimeError(
+                "Could not resolve LM head / embedding weight for lexical signatures."
+            )
+
+        weight = head.weight.detach()  # (vocab, hidden)
+        self._lexical_head_weight = weight.to(self.device)
+        vocab, hidden = self._lexical_head_weight.shape
+        print(f"[lexical] head weight resolved: vocab={vocab}, hidden={hidden}")
+        return self._lexical_head_weight
+
+    def _get_lexical_vocab_mask(self, vocab_size: int) -> torch.Tensor:
+        """
+        (vocab,) bool mask; True = keep as lexical candidate.
+
+        Filters special tokens, purely non-alphanumeric pieces, and English
+        function words. Numbers and content subwords are kept (they carry
+        retrieval evidence, e.g. "2024", "revenue").
+        """
+        if self._lexical_vocab_mask is not None and self._lexical_vocab_mask.numel() == vocab_size:
+            return self._lexical_vocab_mask
+
+        if not self.lexical_stopword_filter:
+            mask = torch.ones(vocab_size, dtype=torch.bool)
+        else:
+            tokenizer = getattr(self.processor, "tokenizer", None)
+            if tokenizer is None:
+                print("[lexical] no tokenizer available; skipping stopword filter")
+                mask = torch.ones(vocab_size, dtype=torch.bool)
+            else:
+                pieces = tokenizer.convert_ids_to_tokens(list(range(vocab_size)))
+                keep = []
+                for piece in pieces:
+                    # Strip BPE space markers (Qwen uses the unicode space piece)
+                    text = piece.replace("▁", "").replace("Ġ", "").strip()
+                    if not text:
+                        keep.append(False)
+                        continue
+                    if text.startswith("<") and text.endswith(">"):
+                        keep.append(False)  # special / reserved token
+                        continue
+                    if not any(ch.isalnum() for ch in text):
+                        keep.append(False)  # punctuation / symbols only
+                        continue
+                    if text.lower() in _LEXICAL_STOPWORDS:
+                        keep.append(False)
+                        continue
+                    keep.append(True)
+                mask = torch.tensor(keep, dtype=torch.bool)
+                print(
+                    f"[lexical] vocab filter: kept {int(mask.sum().item())}/{vocab_size} "
+                    f"candidates (stopwords/punctuation/specials dropped)"
+                )
+
+        self._lexical_vocab_mask = mask.to(self.device)
+        return self._lexical_vocab_mask
+
+    def _compute_lexical_signatures(
+        self,
+        final_hidden: torch.Tensor,
+        attention_mask: torch.Tensor,
+        input_ids: torch.Tensor,
+        image_token_id: Optional[int],
+    ) -> List[Dict[str, torch.Tensor]]:
+        """
+        Per-page top-M lexical signatures from the frozen LM head.
+
+        For each valid visual token i: chunked matmul against the (tied) LM
+        head weight -> logits over the vocabulary, SPLADE-style weight
+        w = log(1 + ReLU(logits)), keep top-M (values, ids). Non-visual tokens
+        get zero values and mask=False (the pooler leaves their factor at 1).
+
+        Args:
+            final_hidden: (B, S, hidden) FINAL post-norm hidden states
+                (hidden_states[-1]), i.e. the LM head input
+            attention_mask: (B, S)
+            input_ids: (B, S)
+            image_token_id: visual token id; None = treat all valid tokens
+
+        Returns:
+            List (per page) of dicts with 'lexical_values' (N, M) float32,
+            'lexical_ids' (N, M) long, 'lexical_mask' (N,) bool — rows aligned
+            with the valid-token ordering used for the page features.
+        """
+        head_w = self._resolve_lexical_head_weight()  # (V, Hd), on device
+        vocab_mask = self._get_lexical_vocab_mask(head_w.shape[0])  # (V,)
+
+        M = self.lexical_topm
+        chunk = max(1, self.lexical_chunk_tokens)
+        signatures: List[Dict[str, torch.Tensor]] = []
+
+        for i in range(final_hidden.shape[0]):
+            valid = attention_mask[i].bool()
+            hidden = final_hidden[i][valid]  # (N, Hd) — aligned with page features
+            N = hidden.shape[0]
+
+            is_visual = (
+                (input_ids[i][valid] == image_token_id)
+                if image_token_id is not None
+                else torch.ones(N, dtype=torch.bool, device=self.device)
+            )
+
+            values = torch.zeros(N, M, dtype=torch.float32, device=self.device)
+            ids = torch.zeros(N, M, dtype=torch.long, device=self.device)
+
+            vis_rows = torch.nonzero(is_visual).squeeze(-1)
+            if vis_rows.numel() > 0:
+                h_vis = hidden[vis_rows].to(head_w.dtype)  # (Nv, Hd)
+                for start in range(0, int(vis_rows.numel()), chunk):
+                    rows = vis_rows[start:start + chunk]
+                    logits = hidden[rows].to(head_w.dtype) @ head_w.t()  # (c, V)
+                    logits = logits.float()
+                    logits = logits.masked_fill(~vocab_mask.unsqueeze(0), float("-inf"))
+                    # w = log(1 + ReLU(l)): monotone in l for l > 0, 0 otherwise,
+                    # so topk(w) == topk(clamped logits).
+                    w = torch.log1p(torch.relu(logits))
+                    top_vals, top_ids = w.topk(M, dim=-1)
+                    values[rows] = top_vals
+                    ids[rows] = top_ids
+
+            signatures.append(
+                {
+                    "lexical_values": values,
+                    "lexical_ids": ids,
+                    "lexical_mask": is_visual,
+                }
+            )
+
+        return signatures
 
     def process_images(self, images: List[Image.Image]):
         """Process images."""
@@ -397,6 +605,7 @@ class CrossLayerColQwen3Retriever(BaseVisionRetriever):
 
                 # Extract hidden states
                 # outputs is ColQwen3ForRetrievalOutput with 'embeddings' and 'hidden_states'
+                hidden_states = None
                 if hasattr(outputs, 'hidden_states') and outputs.hidden_states is not None:
                     hidden_states = outputs.hidden_states  # Tuple of (batch, seq, hidden)
 
@@ -437,6 +646,23 @@ class CrossLayerColQwen3Retriever(BaseVisionRetriever):
                 # Cross-layer compression (skip when compressed_tokens <= 0 => no-compression upper bound)
                 _t1 = time.perf_counter()
                 if self.compressed_tokens > 0:
+                    # Lexical signatures (LexCA): frozen LM head over the FINAL
+                    # post-norm hidden states (the LM head input), visual tokens
+                    # only. Attached to the page features consumed by the pooler.
+                    if self.lexical_lambda > 0 and hidden_states is not None:
+                        image_token_id = getattr(self.model.config, "image_token_id", None)
+                        lexical_sigs = self._compute_lexical_signatures(
+                            final_hidden=hidden_states[-1],
+                            attention_mask=model_inputs["attention_mask"],
+                            input_ids=model_inputs["input_ids"],
+                            image_token_id=image_token_id,
+                        )
+                        for page_features, sig in zip(page_features_list, lexical_sigs):
+                            page_features.update(sig)
+                    elif self.lexical_lambda > 0:
+                        print("[lexical] WARNING: hidden_states unavailable from model "
+                              "output; running WITHOUT lexical re-weighting")
+
                     pooled_output = self.pooler.pool_embeddings(
                         page_features_list,
                         n_components=self.compressed_tokens,

@@ -26,3 +26,7 @@ nohup.out
 .ipynb_checkpoints/
 .DS_Store
 .firecrawl/
+
+# Experiment outputs (local eval results / repro artifacts)
+outputs_*/
+repro_*/

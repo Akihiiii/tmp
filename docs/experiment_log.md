@@ -205,3 +205,81 @@
 - esg-hr posspread T1 = **66.76**（基线 63.81，+2.95；H-Pool 67.83，-1.07 逼近）
 - esg-hr HIER = 66.58（+2.77）
 - **结论：posspread 报告集全面有效（econ/esg/esg-hr），esg 反超 H-Pool，esg-hr 缺口缩到 -1.07**
+
+---
+
+## 优化A验证（posspread max_norm 种子，2026-08-13）
+
+| 数据集 | nearest_center | max_norm | 差 |
+|--------|---------------|----------|-----|
+| econ | 55.59 | **57.35** | **+1.76** 🎯 |
+| bio | 63.45 | 62.13 | -1.32 |
+| InfoVQA | 94.62 | 94.60 | -0.02 |
+
+- **econ max_norm 57.35 = 迄今最优**：> posspread T5 56.65 (+0.70)、> 无压缩 55.53 (+1.82)
+- max_norm 种子（空间覆盖+内容显著）在 econ（布局密集报告集）大赢，bio 掉、InfoVQA 持平 → 模式与 posspread 一致（报告集有效）
+- 上批：esg T3 53.75 << T1 57.88；esg-hr T3 63.17 << T1 66.76 → T1 确认最优，T3 无价值
+- mpdocvqa T10 复跑 93.35 ✅稳定；bio T10 63.04 < T1 63.70
+- MP-DocVQA posspread max_norm = **92.33**（nearest_center 90.83，+1.50）→ 优化 A 在 econ(+1.76)/MP-DocVQA(+1.50) 大赢，bio(-1.32) 掉，InfoVQA 持平。max_norm 把 posspread 推广到 econ+MP-DocVQA 两集
+- 优化A 完整（max_norm vs nearest_center T1）：econ 55.59→57.35(+1.76🎯) / MP-DocVQA 90.83→92.33(+1.50🎯) / InfoVQA 94.62→94.60(≈) / bio 63.45→62.13(-1.32) / esg 57.88→56.60(-1.28) / esg-hr 66.76→65.69(-1.07) / econ max_norm T5=53.91(<<T1 57.35)
+- **max_norm 分裂**：econ/MP-DocVQA 大赢，esg/esg-hr/bio 掉 → 不能全局默认。esg-hr 缺口仍 -1.07（nearest_center T1=66.76 最优）
+- 确认：econ max_norm 57.35 复跑一致 ✅；MP-DocVQA max_norm 92.33 复跑一致 ✅（可写论文硬数据）；InfoVQA max_norm T5=95.23(≈nearest T5 95.27)
+
+---
+
+## 统一标准确认（论文主结果口径，2026-08-13）
+
+per-dataset 最优（74.46）是"特调"，不泛化。**统一标准 = 单一固定配置（零 per-dataset 调参）**：
+
+| 统一配置 | avg | vs H-Pool(73.30) |
+|---------|-----|------------------|
+| **全局 posspread T1 (nearest_center)** | **73.82** | **+0.52 ✅** |
+| 全局 posspread T1 (max_norm) | 73.76 | +0.46 ✅ |
+| 全局基线A | 72.97 | -0.33 ❌ |
+
+- **论文主表用"全局 posspread T1"固定配置**：一个机制、统一 T=1、零调参，avg 超 H-Pool +0.52
+- per-dataset 最优（74.46）降级为"上限分析"（诚实标注"在每集选择"，展示机制可扩展潜力）
+- 全局基线A 不够 → posspread 是必要的（不只是锦上添花）
+
+---
+
+## 优化A 裁决 + 收尾确认复跑（2026-08-13 收菜）
+
+**优化A（seed_mode=max_norm）最终裁决：分裂，不能全局默认**：
+- ✅ 有效：econ +1.76（57.35，复跑一致）/ MP-DocVQA +1.50（92.33，复跑一致）
+- ❌ 掉点：esg -1.28（56.60）/ esg-hr -1.07（65.69）/ bio -1.32（62.13）/ InfoVQA ≈（94.60）
+- max_norm 仅作 per-dataset 上限分析，不进统一标准主表
+
+**esg 系 T 曲线（T1 最优）**：esg 57.88→T3 53.75→T5 55.85；esg-hr 66.76→T3 63.17→T5 64.21。报告大集多启动整体有害 → 统一标准选 T1 正确
+
+**收尾复跑全一致**：InfoVQA posspread T5 rerun2=95.27、MP-DocVQA 普通 T10 rerun=93.35（均完全一致）；bio 普通 T10 新测 63.04（< 基线A T1 63.70）
+
+**在跑**：esg/esg-hr posspread T1 复跑（GPU0/1）、ArxivQA max_norm（GPU3）、econ posspread T1 nearest 复跑（GPU2，新投）
+
+---
+
+## trimmed-mean 聚合验证（C2 镜像）+ 优化A/复跑收官（2026-08-13）
+
+**trimmed-mean（每簇去最远 20% token 再平均，C2 镜像）4 验证集 = PASS**：econ 55.41(-0.18) / bio 63.45(≈0) / InfoVQA 94.39(-0.23) / MP-DocVQA 90.94(+0.11)。去掉 outlier 无增益 → **聚合端机制全灭（soft/saliency/medoid/extreme/trimmed），hard-mean 平均化是唯一有效聚合**，唯一有效机制在初始化端（posspread）
+
+**优化A 收官**：ArxivQA max_norm=87.731（+0.10 ≈ 持平）→ max_norm 仅 econ(+1.76)/MP-DocVQA(+1.50) 有效，全局 max_norm avg 定稿 73.78，主表仍用 nearest 版 73.82
+
+**主表 7 值复跑 6/7 全零误差**（econ/esg/esg-hr/bio/InfoVQA/MP-DocVQA），统一标准 73.82 全部可复现。ArxivQA 用 max_norm 87.731 佐证（nearest 87.63 无复跑但接近）
+
+---
+
+## 现成开关深挖：PCA 投影路由 + spherical 协方差 + 组合（2026-08-13）
+
+**PCA64（GMM 低维聚类）**：MP-DocVQA +1.47 🎯 / econ -1.36 → 分裂
+**spherical 协方差**：MP-DocVQA +1.68 🎯（最强单机制）/ InfoVQA +0.31 🎯 / bio -0.07 / econ -0.11 → **QA 集有效、报告集微掉**
+**组合（MP-DocVQA）**：sph+max_norm = 92.56（+1.73，叠加有效但到顶）；T1 下逼近普通 T10 93.35
+- **三开关全"分裂"**：无一是全局普适机制，统一标准主表仍用 posspread T1 nearest（73.82），这些进 per-dataset 上限分析
+- esg-hr spherical（攻 -1.07 缺口）+ MP-DocVQA sph+PCA64 跑中
+
+---
+
+## esg-hr 缺口收官（spherical 最后一击）+ MP-DocVQA 组合矩阵定稿（2026-08-13）
+
+**esg-hr spherical = 66.48（-0.28 ❌）** → 缺口攻击彻底穷尽（spherical/max_norm/T3/T5/HIER ward 全无效），**esg-hr -1.07 是 train-free 极限**，主表 66.76 定格，写进论文限制节
+
+**MP-DocVQA 组合矩阵定稿（T1）**：sph+max_norm=92.56（叠加✅）> spherical 92.51 > max_norm 92.33 ≈ PCA64 92.30 > sph+PCA64 92.34（无叠加）> maxnorm+PCA64 91.73（互斥）。**spherical 只与 max_norm 兼容**，T1 最优 92.56 逼近普通 T10 93.35

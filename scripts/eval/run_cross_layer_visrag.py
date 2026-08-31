@@ -268,14 +268,24 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--confidence-mode", default="p",
                         choices=["pmax", "p", "full"],
                         help="Confidence: pmax=(1,0,0) p=(1,1,0)=p*s best full=(1,1,1)")
-    parser.add_argument("--aggregation-mode", default="hard", choices=["hard", "soft", "medoid", "sparse_exemplar"],
-                        help="Aggregation: hard argmax clusters (default), soft assignment, medoid (real token), or sparse_exemplar (mean+extreme C2)")
+    parser.add_argument("--aggregation-mode", default="hard", choices=["hard", "soft", "medoid", "sparse_exemplar", "trimmed"],
+                        help="Aggregation: hard argmax clusters (default), soft assignment, medoid (real token), sparse_exemplar (mean+extreme C2), or trimmed (drop farthest tokens then mean)")
+    parser.add_argument("--trim-ratio", type=float, default=0.2,
+                        help="trimmed-mean: fraction of farthest tokens dropped per cluster")
     parser.add_argument("--init-mode", default="kmeans", choices=["kmeans", "position_spread"],
                         help="GMM init: kmeans (default) or position_spread (spatially even seed tokens)")
     parser.add_argument("--saliency-weight", action="store_true", default=False,
                         help="Weight tokens by L2 norm in aggregation (information-dense tokens dominate)")
-    parser.add_argument("--clustering-mode", default="gmm", choices=["gmm", "hierarchical"],
-                        help="Clustering: gmm (default) or hierarchical (H-Pool-style agglomerative)")
+    parser.add_argument("--seed-mode", default="nearest_center", choices=["nearest_center", "max_norm"],
+                        help="posspread bucket anchor: nearest_center (spatial) or max_norm (spatial+saliency)")
+    parser.add_argument("--clustering-mode", default="gmm", choices=["gmm", "hierarchical", "fps", "certmerge"],
+                        help="Clustering: gmm (default), hierarchical (H-Pool-style), fps (farthest-point sampling), or certmerge (hierarchical cover + minimax medoid, MaxSim error certificate)")
+    parser.add_argument("--eps-stop", type=float, default=None,
+                        help="certmerge: stop splitting when worst cluster radius <= eps (else K tokens)")
+    parser.add_argument("--covariance-type", default="diag", choices=["diag", "spherical", "full", "tied"],
+                        help="GMM covariance type (diag default; spherical more robust)")
+    parser.add_argument("--project-dim", type=int, default=None,
+                        help="PCA-project routing space to this dim (stabilizes GMM in 320-d)")
     parser.add_argument("--exemplar-n-clusters", type=int, default=96,
                         help="sparse_exemplar: number of GMM clusters (K_c, < budget)")
     parser.add_argument("--exemplar-budget", type=int, default=128,
@@ -338,9 +348,14 @@ def main() -> None:
         routing_features=args.routing_features,
         confidence_mode=args.confidence_mode,
         aggregation_mode=args.aggregation_mode,
+        trim_ratio=args.trim_ratio,
         warm_start=args.warm_start,
         init_mode=args.init_mode,
+        seed_mode=args.seed_mode,
         clustering_mode=args.clustering_mode,
+        eps_stop=args.eps_stop,
+        covariance_type=args.covariance_type,
+        project_dim=args.project_dim,
         saliency_weight=args.saliency_weight,
         exemplar_n_clusters=args.exemplar_n_clusters,
         exemplar_budget=args.exemplar_budget,
@@ -402,9 +417,13 @@ def main() -> None:
             "routing_features": args.routing_features,
             "confidence_mode": args.confidence_mode,
             "aggregation_mode": args.aggregation_mode,
+            "trim_ratio": args.trim_ratio,
             "warm_start": args.warm_start,
             "init_mode": args.init_mode,
+            "seed_mode": args.seed_mode,
             "clustering_mode": args.clustering_mode,
+            "covariance_type": args.covariance_type,
+            "project_dim": args.project_dim,
             "saliency_weight": args.saliency_weight,
             "exemplar_n_clusters": args.exemplar_n_clusters,
             "exemplar_budget": args.exemplar_budget,

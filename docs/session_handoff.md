@@ -97,3 +97,89 @@ StructComp = 训练-free 视觉 token 索引压缩（ColQwen3, 1280→128 token,
 6. GPU 当前全空（2026-08-13 收菜后），**等用户指示再投**，不再自动加档
 
 - [睡眠轮] esg/esg-hr posspread T1 + HIER 收菜（2026-08-13 夜）：esg posspread 57.88 超 H-Pool +0.19；esg-hr 66.76 缺口缩到 -1.07；hierarchical esg -4.67 劣。**posspread 报告集 3/3 有效（econ/esg/esg-hr）**。第二轮已投：esg/esg-hr posspread T5、ArxivQA posspread T1、InfoVQA posspread T5 复跑（tmux evalsO）
+
+---
+
+## ⭐ 压缩前状态快照（2026-08-13 15:00 前后，务必先读这里）
+
+### 论文主结果口径（已定）：统一标准 = 单一固定配置
+| 统一配置 | avg | vs H-Pool(73.30) |
+|---------|-----|------------------|
+| **全局 posspread T1 (nearest_center)** | **73.82** | **+0.52 ✅** |
+| 全局 posspread T1 (max_norm) | 73.76 | +0.46 ✅ |
+| 全局基线A | 72.97 | -0.33 ❌ |
+- **主表用"全局 posspread T1"固定配置**（一个机制、T=1、零 per-dataset 调参）超 H-Pool
+- per-dataset 最优 74.46（+1.16）只作"上限分析"，诚实标注"每集选择"
+- **全局基线A 不够 → posspread 是必要机制**（不只是锦上添花）
+
+### 统一标准 posspread T1 各集值（nearest_center，单一配置）
+bio 63.45 / econ 55.59 / esg 57.88 / esg-hr 66.76 / ArxivQA 87.63 / InfoVQA 94.62 / MP-DocVQA 90.83
+（max_norm 版：bio 62.13 / econ 57.35 / esg 56.60 / esg-hr 65.69 / ArxivQA 87.731 / InfoVQA 94.60 / MP-DocVQA 92.33 → avg 73.78）
+
+### 优化A（seed_mode=max_norm，桶内选 L2-norm 最大 token）完整结果 vs nearest_center
+| 数据集 | nearest | max_norm | 差 |
+|--------|---------|----------|-----|
+| econ | 55.59 | **57.35**（复跑一致✅）| +1.76 🎯 |
+| MP-DocVQA | 90.83 | **92.33**（复跑一致✅）| +1.50 🎯 |
+| InfoVQA | 94.62 | 94.60 | ≈ |
+| bio | 63.45 | 62.13 | -1.32 |
+| esg | 57.88 | 56.60 | -1.28 |
+| esg-hr | 66.76 | 65.69 | -1.07 |
+| econ max_norm T5 | - | 53.91 | <<T1 |
+- **max_norm 分裂**：econ/MP-DocVQA 大赢、esg/esg-hr/bio 掉 → 不能全局默认；仅用于 per-dataset 上限分析
+- econ max_norm 57.35 超无压缩(55.53) +1.82，超 H-Pool(49.73) +7.62
+
+### 各机制最终判定
+- **KEEP/有益**：posspread T1（统一标准，avg 73.82 超 H-Pool）；max_norm 仅 econ/MP-DocVQA
+- **PASS/有害**：C2 sparse_exemplar（12 实验）、medoid、far_from_mean、max_norm(esg系)、hierarchical(econ -6.02)、soft、margin、saliency
+- **核心规律**：簇结构不变只动初始化/聚合权重 = 有益；改簇数/塞几何特殊真实 token = 有害
+- esg-hr 缺口 -1.07（posspread T1=66.76，无压缩 76.14/HiCA训练版 73.03）≈ train-free 极限
+
+### 收尾收官（2026-08-13 15:50 更新，压缩后完成）
+- **ArxivQA max_norm = 87.731**（+0.10 ≈ 持平）→ 优化A 7 集全齐：有效仅 econ(+1.76)/MP-DocVQA(+1.50)，全局 max_norm avg 定稿 73.78，主表仍 nearest 版 73.82
+- **主表 7 值复跑 6/7 全零误差**（econ 55.586/esg 57.884/esg-hr 66.759/bio 63.447/InfoVQA 94.615/MP-DocVQA 90.831）→ 统一标准 73.82 全部可复现
+- **trimmed-mean（C2 镜像）4 验证集 = PASS**：econ 55.41/bio 63.45/InfoVQA 94.39/MP-DocVQA 90.94，去掉 outlier 无增益 → 聚合端机制全灭，唯一有效机制在初始化端（posspread）
+- 全部归档：exps_table.md（优化A 完整表 + T3 曲线 + 复跑 + trimmed + 统一标准定稿）、experiment_log.md
+
+### 机制深挖轮（2026-08-13 晚，现成开关 project_dim/covariance_type 首次启用）
+**① PCA 投影路由（GMM 低维聚类，中心逆变换回原空间）**
+| 数据集 | nearest | PCA64 | PCA128 | PCA160 | PCA192 | PCA256 |
+|--------|---------|-------|--------|--------|--------|--------|
+| econ | 55.59 | 54.24 (-1.36) | **56.79 (+1.20) 峰** | 56.66 (+1.07) | 54.51 (-1.08) | 跑中被停 |
+| MP-DocVQA | 90.83 | **92.30 (+1.47)** | - | - | - | - |
+- **PCA 维度敏感且单峰**：econ PCA128 峰（+1.20），64 掉 / 192 掉
+
+**② spherical 协方差（各向同性更鲁棒）**
+| 数据集 | nearest | spherical | 差 |
+|--------|---------|-----------|-----|
+| MP-DocVQA | 90.83 | **92.51** | **+1.68** 🎯 最强单机制 |
+| InfoVQA | 94.62 | **94.93** | **+0.31** 🎯 |
+| bio | 63.45 | 63.38 | -0.07 |
+| econ | 55.59 | 55.48 | -0.11 |
+| esg-hr | 66.76 | 66.48 | -0.28 ❌ 缺口定论 |
+- **规律：spherical 对 QA 集（InfoVQA/MP-DocVQA）有效、报告集（bio/econ/esg-hr）微掉**
+- InfoVQA sph T5 = 95.235（≈T5 95.27，增益被多启动吸收）
+
+**③ 组合矩阵（MP-DocVQA，T1）**
+| 配置 | nDCG@5 | vs nearest(90.83) | 行为 |
+|------|--------|-------------------|------|
+| sph+max_norm（复跑一致✅） | **92.56** | +1.73 | ✅ 叠加（最强）|
+| spherical | 92.51 | +1.68 | - |
+| max_norm / PCA64 | 92.33 / 92.30 | +1.50/+1.47 | - |
+| sph+PCA64 | 92.34 | +1.51 | 无叠加 |
+| max_norm+PCA64 | 91.73 | +0.90 | ❌ 互斥 |
+| **max_norm+PCA128（econ）** | **46.90** | **-10.7 灾难** | ❌❌ 强互斥（PCA 破坏 norm 语义）|
+- **结论：三开关全"分裂"，无全局普适；sph 只与 max_norm 兼容**；MP-DocVQA T1 最优 92.56 逼近普通 T10 93.35
+
+**④ esg-hr 缺口 -1.07 彻底定论（train-free 极限）**：spherical 66.48(-0.28) 最后一击失败。已穷尽：max_norm/T3/T5/HIER ward/trimmed/spherical 全无效 → 主表 66.76 定格，写进论文"限制与展望"
+
+### 当前状态（2026-08-13 晚，用户"全部停下"后）
+- **实验全部停止，GPU 全空，定时器 8232fc2f 已删，任务列表已清空**
+- **被停实验（未完成，勿重跑除非用户要求）**：MP-DocVQA sph+max_norm T5/T10、econ PCA256、econ PCA128 rerun
+- **代码新增**：aggregation_mode="trimmed"（trim_ratio）+ project_dim/covariance_type 透传（retriever+双 CLI）
+- 所有数据归档在 docs/exps_table.md + experiment_log.md，随时可恢复
+
+### 待办 / 下一步（等用户指示）
+- **论文写作**：主表 73.82（超 H-Pool +0.52）+ per-dataset 上限 74.46 + 机制分裂分析节 + esg-hr 限制节
+- 文献：MarginMerge（2608.02969，2026-08-04）是最近邻竞争者（coverage 故事但训练），related work 需钉死差异化"我们 train-free"
+- docs/related_work_scan.md 有完整竞争矩阵

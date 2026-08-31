@@ -266,16 +266,30 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--confidence-mode", default="p",
                         choices=["pmax", "p", "full"],
                         help="Confidence: pmax=(1,0,0) p=(1,1,0)=p*s best full=(1,1,1)")
-    parser.add_argument("--aggregation-mode", default="hard", choices=["hard", "soft", "medoid", "sparse_exemplar"],
-                        help="Aggregation: hard argmax clusters (default), soft assignment, medoid (real token), or sparse_exemplar (mean+extreme C2)")
+    parser.add_argument("--aggregation-mode", default="hard", choices=["hard", "soft", "medoid", "sparse_exemplar", "trimmed", "response_fit"],
+                        help="Aggregation: hard argmax clusters (default), soft assignment, medoid (real token), sparse_exemplar (mean+extreme C2), trimmed (drop farthest tokens then mean), or response_fit (closed-form MaxSim-response ridge fit on page-PCA probes)")
+    parser.add_argument("--trim-ratio", type=float, default=0.2,
+                        help="trimmed-mean: fraction of farthest tokens dropped per cluster")
+    parser.add_argument("--response-probes", type=int, default=32,
+                        help="response_fit: number of page-PCA probe directions")
+    parser.add_argument("--response-lambda", type=float, default=1.0,
+                        help="response_fit: ridge regularizer toward the cluster mean (inf -> mean pooling)")
     parser.add_argument("--init-mode", default="kmeans", choices=["kmeans", "position_spread"],
                         help="GMM init: kmeans (default) or position_spread (spatially even seed tokens)")
     parser.add_argument("--saliency-weight", action="store_true", default=False,
                         help="Weight tokens by L2 norm in aggregation (information-dense tokens dominate)")
-    parser.add_argument("--clustering-mode", default="gmm", choices=["gmm", "hierarchical"],
-                        help="Clustering: gmm (default) or hierarchical (H-Pool-style agglomerative)")
+    parser.add_argument("--seed-mode", default="nearest_center", choices=["nearest_center", "max_norm"],
+                        help="posspread bucket anchor: nearest_center (spatial) or max_norm (spatial+saliency)")
+    parser.add_argument("--clustering-mode", default="gmm", choices=["gmm", "hierarchical", "fps", "certmerge"],
+                        help="Clustering: gmm (default), hierarchical (H-Pool-style), fps (farthest-point sampling), or certmerge (hierarchical cover + minimax medoid, MaxSim error certificate)")
+    parser.add_argument("--eps-stop", type=float, default=None,
+                        help="certmerge: stop splitting when worst cluster radius <= eps (else K tokens)")
     parser.add_argument("--linkage-method", default="average", choices=["average", "ward", "complete"],
                         help="hierarchical linkage method (only when clustering-mode=hierarchical)")
+    parser.add_argument("--covariance-type", default="diag", choices=["diag", "spherical", "full", "tied"],
+                        help="GMM covariance type (diag default; spherical more robust)")
+    parser.add_argument("--project-dim", type=int, default=None,
+                        help="PCA-project routing space to this dim (stabilizes GMM in 320-d)")
     parser.add_argument("--exemplar-n-clusters", type=int, default=96,
                         help="sparse_exemplar: number of GMM clusters (K_c, < budget)")
     parser.add_argument("--exemplar-budget", type=int, default=128,
@@ -283,6 +297,16 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--exemplar-extreme", default="far_from_mean",
                         choices=["far_from_mean", "max_norm"],
                         help="sparse_exemplar: how to pick the extreme real token per cluster")
+
+    # Lexical coverage args (LexCA: frozen LM head -> top-M lexical signatures)
+    parser.add_argument("--lexical-lambda", type=float, default=0.0,
+                        help="Lexical coverage re-weighting strength (0 = off; try 0.2/0.4/0.6)")
+    parser.add_argument("--lexical-topm", type=int, default=32,
+                        help="Top-M lexical activations kept per visual token")
+    parser.add_argument("--lexical-no-stopword-filter", action="store_true", default=False,
+                        help="Disable stopword/punctuation filtering of lexical candidates")
+    parser.add_argument("--lexical-chunk-tokens", type=int, default=256,
+                        help="Token-chunk size for the vocab matmul (memory tuning)")
 
     # Confidence args
     parser.add_argument("--confidence-alpha", type=float, default=1.0, help="Exponent for assignment confidence")
@@ -341,13 +365,24 @@ def main() -> None:
         confidence_mode=args.confidence_mode,
         warm_start=args.warm_start,
         aggregation_mode=args.aggregation_mode,
+        trim_ratio=args.trim_ratio,
+        response_probes=args.response_probes,
+        response_lambda=args.response_lambda,
         init_mode=args.init_mode,
+        seed_mode=args.seed_mode,
         clustering_mode=args.clustering_mode,
+        eps_stop=args.eps_stop,
         linkage_method=args.linkage_method,
+        covariance_type=args.covariance_type,
+        project_dim=args.project_dim,
         saliency_weight=args.saliency_weight,
         exemplar_n_clusters=args.exemplar_n_clusters,
         exemplar_budget=args.exemplar_budget,
         exemplar_extreme=args.exemplar_extreme,
+        lexical_lambda=args.lexical_lambda,
+        lexical_topm=args.lexical_topm,
+        lexical_stopword_filter=not args.lexical_no_stopword_filter,
+        lexical_chunk_tokens=args.lexical_chunk_tokens,
     )
 
     # Evaluate
@@ -400,13 +435,22 @@ def main() -> None:
             "confidence_mode": args.confidence_mode,
             "warm_start": args.warm_start,
             "aggregation_mode": args.aggregation_mode,
+            "trim_ratio": args.trim_ratio,
+            "response_probes": args.response_probes,
+            "response_lambda": args.response_lambda,
             "init_mode": args.init_mode,
+            "seed_mode": args.seed_mode,
             "clustering_mode": args.clustering_mode,
             "linkage_method": args.linkage_method,
+            "covariance_type": args.covariance_type,
+            "project_dim": args.project_dim,
             "saliency_weight": args.saliency_weight,
             "exemplar_n_clusters": args.exemplar_n_clusters,
             "exemplar_budget": args.exemplar_budget,
             "exemplar_extreme": args.exemplar_extreme,
+            "lexical_lambda": args.lexical_lambda,
+            "lexical_topm": args.lexical_topm,
+            "lexical_stopword_filter": not args.lexical_no_stopword_filter,
             "compressed_tokens": args.compressed_tokens,
             "max_visual_tokens": args.max_visual_tokens,
         },

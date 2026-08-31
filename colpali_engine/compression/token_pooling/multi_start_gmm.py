@@ -41,6 +41,7 @@ class MultiStartGMMClusterer:
         warm_start: bool = False,
         project_dim: Optional[int] = None,
         init_mode: str = 'kmeans',
+        seed_mode: str = 'nearest_center',
     ):
         """
         Args:
@@ -66,6 +67,13 @@ class MultiStartGMMClusterer:
                 tile the page space evenly and use their feature vectors as
                 means_init. Uses token grid position to cover the page uniformly;
                 requires cluster() to receive `positions` (N,2) in [0,1]^2.
+            seed_mode: how to pick the anchor token inside each spatial bucket
+                when init_mode == "position_spread":
+                "nearest_center" = token closest to the bucket cell center
+                (pure spatial coverage);
+                "max_norm" = token with the largest L2 norm in the bucket
+                (spatial coverage + content saliency: keeps the most
+                information-dense token per page region).
         """
         self.num_starts = num_starts
         self.seed_start = seed_start
@@ -76,6 +84,7 @@ class MultiStartGMMClusterer:
         self.warm_start = warm_start
         self.project_dim = project_dim
         self.init_mode = init_mode
+        self.seed_mode = seed_mode
 
     def _position_spread_seeds(
         self,
@@ -103,6 +112,8 @@ class MultiStartGMMClusterer:
             N = pos.shape[0]
         else:
             idx_valid = np.arange(N)
+        # Content saliency per valid token (L2 norm), used by seed_mode="max_norm"
+        valid_norms = np.linalg.norm(features_np[valid], axis=-1)  # (N_valid,)
         # Partition into ~K spatial buckets: choose grid cols = ceil(sqrt(K))
         cols = int(math.ceil(math.sqrt(K)))
         rows = int(math.ceil(K / cols))
@@ -122,8 +133,13 @@ class MultiStartGMMClusterer:
                     continue
                 cu = (c + 0.5) / cols
                 cv = (r + 0.5) / rows
-                dist2 = (pos[idxs, 0] - cu) ** 2 + (pos[idxs, 1] - cv) ** 2
-                chosen = int(idxs[dist2.argmin()])  # index in valid subset
+                if self.seed_mode == "max_norm":
+                    # spatial coverage + content saliency: most info-dense token
+                    chosen = int(idxs[valid_norms[idxs].argmax()])
+                else:
+                    # pure spatial coverage: token nearest bucket cell center
+                    dist2 = (pos[idxs, 0] - cu) ** 2 + (pos[idxs, 1] - cv) ** 2
+                    chosen = int(idxs[dist2.argmin()])  # index in valid subset
                 full_chosen = int(idx_valid[chosen])  # index in full token list
                 if full_chosen not in used:
                     used.add(full_chosen)
