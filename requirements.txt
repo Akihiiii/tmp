@@ -24,4 +24,4 @@ pytrec_eval-terrier==0.5.10
 
 # Optional (guarded imports in code)
 # flash-attn  # used when is_flash_attn_2_available()
-fast-plaid
+# fast-plaid  # requires torch>=2.6, conflicts with torch 2.2.0; not used (guarded import)
